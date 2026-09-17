@@ -24,6 +24,8 @@
 #ifndef RELLUME_INSTR_H
 #define RELLUME_INSTR_H
 
+#include <cstdint>
+
 #ifdef RELLUME_WITH_X86_64
 #include <fadec.h>
 #endif // RELLUME_WITH_X86_64
