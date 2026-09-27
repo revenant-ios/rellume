@@ -38,7 +38,7 @@
     {"name": "x30", "size": 8, "reg": ["GP(30)", "I64"], "export": true},
     {"name": "sp",  "size": 8, "reg": ["GP(31)", "I64"], "export": true},
     {"name": "tpidr_el0", "size": 8, "reg": ["INVALID", "I64"]},
-    {               "size": 8},
+    {"name": "tpidrro_el0", "size": 8, "reg": ["INVALID", "I64"], "export": true},
 
     {"name": "v0",  "size": 16, "reg": ["VEC(0)", "V2I64"], "export": true},
     {"name": "v1",  "size": 16, "reg": ["VEC(1)", "V2I64"], "export": true},

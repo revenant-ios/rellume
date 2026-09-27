@@ -316,6 +316,12 @@ bool Lifter::Lift(const Instr& inst) {
             SetGp(a64.rt, /*w32=*/false, res);
             break;
         }
+        case 0xde83: {
+            unsigned idx = SptrIdx::aarch64::TPIDRRO_EL0;
+            auto res = irb.CreateLoad(irb.getInt64Ty(), fi.sptr[idx]);
+            SetGp(a64.rt, false, res);
+            break;
+        }
         case 0xda10: {// NZCV (bits 31-28)
             llvm::Value* nzcv = irb.getInt64(0);
             nzcv = irb.CreateOr(nzcv, irb.CreateShl(irb.CreateZExt(GetFlag(ArchReg::SF), irb.getInt64Ty()), 31)); // nzcv |= n << 31
