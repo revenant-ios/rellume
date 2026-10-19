@@ -55,18 +55,24 @@ bool Lifter::Lift(const Instr& inst) {
     // Add instruction marker
     if (cfg.instr_marker) {
         llvm::StringRef str_ref{reinterpret_cast<const char*>(&inst),
+#ifdef RELLUME_WITH_X86_64
                                 sizeof(FdInstr)};
+#else
+                                sizeof(farmdec::Inst)};
+#endif
         llvm::MDString* md = llvm::MDString::get(irb.getContext(), str_ref);
         llvm::Value* md_val = llvm::MetadataAsValue::get(irb.getContext(), md);
         irb.CreateCall(cfg.instr_marker, {AddrIPRel(), md_val});
     }
 
     // Check overridden implementations first.
+#ifdef RELLUME_WITH_X86_64
     const auto& override = cfg.instr_overrides.find(inst.type());
     if (override != cfg.instr_overrides.end()) {
         CallExternalFunction(override->second);
         return true;
     }
+#endif
 
     const farmdec::Inst* a64p = inst;
     const farmdec::Inst& a64 = *a64p;
