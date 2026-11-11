@@ -71,5 +71,8 @@
     {"name": "v28", "size": 16, "reg": ["VEC(28)", "V2I64"], "export": true},
     {"name": "v29", "size": 16, "reg": ["VEC(29)", "V2I64"], "export": true},
     {"name": "v30", "size": 16, "reg": ["VEC(30)", "V2I64"], "export": true},
-    {"name": "v31", "size": 16, "reg": ["VEC(31)", "V2I64"], "export": true}
+    {"name": "v31", "size": 16, "reg": ["VEC(31)", "V2I64"], "export": true},
+
+    {"name": "excl_addr", "size": 8, "reg": ["INVALID", "I64"], "export": true},
+    {"name": "excl_val", "size": 8, "reg": ["INVALID", "I64"], "export": true}
 ]

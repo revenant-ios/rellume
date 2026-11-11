@@ -737,19 +737,40 @@ bool Lifter::Lift(const Instr& inst) {
         SetGp(a64.rs, w32, irb.CreateZExt(irb.CreateExtractValue(pair, 0), irb.getIntNTy(bits)));
         break;
     }
-    // Exclusive Loads and Stores always come in pairs and appear in a loop: first the
-    // value is loaded and the address thus locked (LDXR), then the value is compared
-    // and if necessary, a new value is stored to the previously locked address (STXR).
-    // If the store fails (Rs == 1), the loop continues.
-    //
-    // Because we do not support true parallelism and because they always appear in
-    // matching pairs, we can model LDXR/STXR as normal loads and stores, with STXR
-    // always succeeding (Rs == 0).
-    case farmdec::A64_LDXR:
+    case farmdec::A64_LDXR: {
+        auto memty = TypeOf(static_cast<farmdec::Size>(fad_get_mem_extend(a64.flags) & 3));
+        auto ptr = Addr(memty, a64.rn);
+        bool acq = a64.ldst_order.load != farmdec::MO_NONE;
+        auto load = irb.CreateAlignedLoad(memty, ptr, llvm::Align(memty->getBitWidth() / 8));
+        load->setOrdering(acq ? llvm::AtomicOrdering::Acquire : llvm::AtomicOrdering::Monotonic);
+        irb.CreateStore(irb.CreatePtrToInt(ptr, irb.getInt64Ty()), fi.sptr[SptrIdx::aarch64::EXCL_ADDR]);
+        irb.CreateStore(irb.CreateZExt(load, irb.getInt64Ty()), fi.sptr[SptrIdx::aarch64::EXCL_VAL]);
+        SetGp(a64.rt, w32, irb.CreateZExt(load, irb.getIntNTy(bits)));
+        break;
+    }
+    case farmdec::A64_STXR: {
+        auto memty = TypeOf(static_cast<farmdec::Size>(fad_get_mem_extend(a64.flags) & 3));
+        auto ptr = Addr(memty, a64.rn);
+        bool rel = a64.ldst_order.store != farmdec::MO_NONE;
+        auto addr = irb.CreatePtrToInt(ptr, irb.getInt64Ty());
+        auto monitor_addr = irb.CreateLoad(irb.getInt64Ty(), fi.sptr[SptrIdx::aarch64::EXCL_ADDR]);
+        auto monitor_val = irb.CreateLoad(irb.getInt64Ty(), fi.sptr[SptrIdx::aarch64::EXCL_VAL]);
+        auto armed = irb.CreateICmpEQ(addr, monitor_addr);
+        auto expected = irb.CreateTrunc(monitor_val, memty);
+        auto desired = irb.CreateSelect(armed, irb.CreateTrunc(GetGp(a64.rt, w32), memty), expected);
+        auto success = rel ? llvm::AtomicOrdering::Release : llvm::AtomicOrdering::Monotonic;
+        auto pair = irb.CreateAtomicCmpXchg(ptr, expected, desired, llvm::MaybeAlign(memty->getBitWidth() / 8), success, llvm::AtomicOrdering::Monotonic);
+        auto stored = irb.CreateAnd(armed, irb.CreateExtractValue(pair, 1));
+        irb.CreateStore(irb.getInt64(0), fi.sptr[SptrIdx::aarch64::EXCL_ADDR]);
+        SetGp(a64.ldst_order.rs, /*w32=*/true, irb.CreateZExt(irb.CreateNot(stored), irb.getInt32Ty()));
+        break;
+    }
+    case farmdec::A64_CLREX:
+        irb.CreateStore(irb.getInt64(0), fi.sptr[SptrIdx::aarch64::EXCL_ADDR]);
+        break;
     case farmdec::A64_LDXP:
         LiftLoadStore(a64, w32);
         break;
-    case farmdec::A64_STXR:
     case farmdec::A64_STXP:
         LiftLoadStore(a64, w32);
         SetGp(a64.ldst_order.rs, w32, getIntN(bits, 0));
