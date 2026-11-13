@@ -552,19 +552,17 @@ bool Lifter::Lift(const Instr& inst) {
     case farmdec::A64_SBC:
     case farmdec::A64_NGC: {
         // ADC: Rd := Rn + Rm + carry.
-        // SBC: Rd := Rn - (Rm + NOT(carry)).
-        bool add = (a64.op == farmdec::A64_ADC);
+        // SBC: Rd := Rn - Rm - NOT(carry), which is Rn + NOT(Rm) + carry.
         auto lhs = GetGp(a64.rn, w32);
         auto rhs = GetGp(a64.rm, w32);
+        if (a64.op != farmdec::A64_ADC) {
+            rhs = irb.CreateNot(rhs);
+        }
         auto cf = GetFlag(ArchReg::CF);
-        cf = (add) ? cf : irb.CreateNot(cf);
-        rhs = irb.CreateAdd(rhs, irb.CreateZExt(cf, irb.getIntNTy(bits)));
-        auto val = (add) ? irb.CreateAdd(lhs, rhs) : irb.CreateSub(lhs, rhs);
+        auto val = irb.CreateAdd(irb.CreateAdd(lhs, rhs), irb.CreateZExt(cf, irb.getIntNTy(bits)));
         SetGp(a64.rd, w32, val);
-        if (set_flags && add) {
-            FlagCalcAdd(val, lhs, rhs);
-        } else if (set_flags && !add) {
-            FlagCalcSub(val, lhs, rhs);
+        if (set_flags) {
+            FlagCalcAddWithCarry(val, lhs, rhs, cf);
         }
         break;
     }
@@ -1043,6 +1041,14 @@ void Lifter::FlagCalcAdd(llvm::Value* res, llvm::Value* lhs, llvm::Value* rhs) {
     } else {
         regfile->Set(ArchReg::OF, RegFile::Transform::AddOverflowFlag, res, lhs, rhs);
     }
+}
+
+void Lifter::FlagCalcAddWithCarry(llvm::Value* res, llvm::Value* lhs, llvm::Value* rhs, llvm::Value* carry) {
+    auto zero = llvm::Constant::getNullValue(res->getType());
+    regfile->Set(ArchReg::ZF, RegFile::Transform::IsZero, res);
+    regfile->Set(ArchReg::SF, RegFile::Transform::IsNeg, res);
+    SetReg(ArchReg::CF, irb.CreateSelect(carry, irb.CreateICmpULE(res, lhs), irb.CreateICmpULT(res, lhs)));
+    SetReg(ArchReg::OF, irb.CreateICmpSLT(irb.CreateAnd(irb.CreateXor(lhs, res), irb.CreateXor(rhs, res)), zero));
 }
 
 void Lifter::FlagCalcSub(llvm::Value* res, llvm::Value* lhs, llvm::Value* rhs) {

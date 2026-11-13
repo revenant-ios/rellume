@@ -65,6 +65,7 @@ private:
     void SetScalar(farmdec::Reg r, llvm::Value* val);
 
     void FlagCalcAdd(llvm::Value* res, llvm::Value* lhs, llvm::Value* rhs);
+    void FlagCalcAddWithCarry(llvm::Value* res, llvm::Value* lhs, llvm::Value* rhs, llvm::Value* carry);
     void FlagCalcSub(llvm::Value* res, llvm::Value* lhs, llvm::Value* rhs);
     void FlagCalcLogic(llvm::Value* res);
 
