@@ -1497,6 +1497,24 @@ void Lifter::LiftHelperCall(llvm::StringRef name, farmdec::Reg rd, farmdec::Vect
     SetVec(rd, irb.CreateAlignedLoad(TypeOf(va), dest, llvm::Align(8)));
 }
 
+llvm::Value* Lifter::LiftValueHelperCall(llvm::StringRef name, llvm::Type* result, llvm::ArrayRef<llvm::Value*> args) {
+    llvm::SmallVector<llvm::Type*, 2> types;
+    for (auto arg : args) {
+        types.push_back(arg->getType());
+    }
+
+    llvm::AttrBuilder attrs(irb.getContext());
+    attrs.addAttribute(llvm::Attribute::NoUnwind);
+    attrs.addAttribute(llvm::Attribute::WillReturn);
+    attrs.addAttribute(llvm::Attribute::NoSync);
+    attrs.addAttribute(llvm::Attribute::NoFree);
+    attrs.addMemoryAttr(llvm::MemoryEffects::none());
+    auto callee = GetModule()->getOrInsertFunction(
+        name, llvm::FunctionType::get(result, types, /*isVarArg=*/false),
+        llvm::AttributeList::get(irb.getContext(), llvm::AttributeList::FunctionIndex, attrs));
+    return irb.CreateCall(callee, args);
+}
+
 llvm::Value* Lifter::GetVec(farmdec::Reg r, farmdec::VectorArrangement va, bool fp) {
     return GetReg(ArchReg::VEC(r), FacetOf(va, fp));
 }

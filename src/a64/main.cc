@@ -855,21 +855,27 @@ bool Lifter::Lift(const Instr& inst) {
         SetScalar(a64.rd, Round(GetScalar(a64.rn, prec), static_cast<farmdec::FPRounding>(a64.frint.mode), exact));
         break;
     }
-    // case farmdec::A64_FCVT_H: half precision not implemented
-    case farmdec::A64_FCVT_S: {
+    case farmdec::A64_FCVT_H: {
         farmdec::FPSize prec = fad_get_prec(a64.flags);
-        if (prec == farmdec::FSZ_H)
+        if (prec != farmdec::FSZ_S && prec != farmdec::FSZ_D)
             goto unhandled;
-        auto val = GetScalar(a64.rn, prec);
-        SetScalar(a64.rd, irb.CreateFPCast(val, irb.getFloatTy()));
+        auto half = LiftValueHelperCall((prec == farmdec::FSZ_S) ? "rellume_aarch64_fcvt_h_s" : "rellume_aarch64_fcvt_h_d",
+                                        irb.getInt32Ty(), {GetScalar(a64.rn, prec)});
+        SetScalar(a64.rd, irb.CreateTrunc(half, irb.getInt16Ty()));
         break;
     }
+    case farmdec::A64_FCVT_S:
     case farmdec::A64_FCVT_D: {
         farmdec::FPSize prec = fad_get_prec(a64.flags);
-        if (prec == farmdec::FSZ_H)
-            goto unhandled;
+        bool single = a64.op == farmdec::A64_FCVT_S;
         auto val = GetScalar(a64.rn, prec);
-        SetScalar(a64.rd, irb.CreateFPCast(val, irb.getDoubleTy()));
+        if (prec == farmdec::FSZ_H) {
+            val = LiftValueHelperCall(single ? "rellume_aarch64_fcvt_s_h" : "rellume_aarch64_fcvt_d_h",
+                                      single ? irb.getFloatTy() : irb.getDoubleTy(), {irb.CreateZExt(val, irb.getInt32Ty())});
+        } else {
+            val = irb.CreateFPCast(val, single ? irb.getFloatTy() : irb.getDoubleTy());
+        }
+        SetScalar(a64.rd, val);
         break;
     }
     case farmdec::A64_FABS:

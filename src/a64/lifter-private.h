@@ -124,6 +124,7 @@ private:
 
     llvm::Value* HelperBuffer(unsigned index);
     void LiftHelperCall(llvm::StringRef name, farmdec::Reg rd, farmdec::VectorArrangement va, bool reads_rd, llvm::ArrayRef<llvm::Value*> sources);
+    llvm::Value* LiftValueHelperCall(llvm::StringRef name, llvm::Type* result, llvm::ArrayRef<llvm::Value*> args);
 
     void StoreMulti(llvm::Value* addr, llvm::Value* v0);
     void StoreMulti(llvm::Value* addr, llvm::Value* v0, llvm::Value* v1);
