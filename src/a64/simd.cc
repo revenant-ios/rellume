@@ -62,6 +62,15 @@ static llvm::SmallVector<int, 16> odd(unsigned n) {
     return linear(n, 2, 1);
 }
 
+static llvm::SmallVector<int, 16> trnmask(unsigned n, unsigned part) {
+    llvm::SmallVector<int, 16> mask;
+    for (unsigned i = 0; i < n/2; i++) {
+        mask.push_back(2*i + part);
+        mask.push_back(2*i + part + n);
+    }
+    return mask;
+}
+
 // [0, 0+n, 1, 1+n, ..., n/2-1]. For ZIP1, ST2.
 static llvm::SmallVector<int, 16> zipmask_lower(unsigned n) {
     llvm::SmallVector<int, 16> mask;
@@ -974,6 +983,18 @@ bool Lifter::LiftSIMD(farmdec::Inst a64) {
         }
 
         SetVec(a64.rd, dstvec);
+        break;
+    }
+    case farmdec::A64_TRN1: {
+        auto vn = GetVec(a64.rn, va);
+        auto vm = GetVec(a64.rm, va);
+        SetVec(a64.rd, irb.CreateShuffleVector(vn, vm, trnmask(NumElem(va), 0)));
+        break;
+    }
+    case farmdec::A64_TRN2: {
+        auto vn = GetVec(a64.rn, va);
+        auto vm = GetVec(a64.rm, va);
+        SetVec(a64.rd, irb.CreateShuffleVector(vn, vm, trnmask(NumElem(va), 1)));
         break;
     }
     case farmdec::A64_UZP1: {
