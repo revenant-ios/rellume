@@ -744,6 +744,34 @@ bool Lifter::LiftSIMD(farmdec::Inst a64) {
             SetVec(a64.rd, irb.CreateShl(lhs, rhs));
         }
         break;
+    case farmdec::A64_SLI:
+    case farmdec::A64_SRI: {
+        if (scalar) {
+            va = farmdec::VA_1D;
+        }
+
+        auto vd = GetVec(a64.rd, va);
+        auto vn = GetVec(a64.rn, va);
+        unsigned bits = ElemTypeOf(va)->getPrimitiveSizeInBits();
+        unsigned shift = a64.imm;
+        auto splat = [&](uint64_t value) { return irb.CreateVectorSplat(NumElem(va), getIntN(bits, value)); };
+
+        llvm::Value* inserted = nullptr;
+        llvm::APInt kept(bits, 0);
+        if (a64.op == farmdec::A64_SLI) {
+            inserted = irb.CreateShl(vn, splat(shift));
+            kept = llvm::APInt::getLowBitsSet(bits, shift);
+        } else if (shift < bits) {
+            inserted = irb.CreateLShr(vn, splat(shift));
+            kept = llvm::APInt::getHighBitsSet(bits, shift);
+        } else {
+            SetVec(a64.rd, vd);
+            break;
+        }
+        auto keep = irb.CreateVectorSplat(NumElem(va), irb.getInt(kept));
+        SetVec(a64.rd, irb.CreateOr(irb.CreateAnd(vd, keep), inserted));
+        break;
+    }
     case farmdec::A64_SHL_REG: {
         if (round)
             goto unhandled; // rshl not yet implemented
@@ -1303,6 +1331,12 @@ bool Lifter::LiftSIMD(farmdec::Inst a64) {
     case farmdec::A64_ADDV:
         SetScalar(a64.rd, irb.CreateAddReduce(GetVec(a64.rn, va)));
         break;
+    case farmdec::A64_ADDLV: {
+        auto wide = llvm::VectorType::getExtendedElementVectorType(llvm::cast<llvm::VectorType>(TypeOf(va)));
+        auto vn = GetVec(a64.rn, va);
+        SetScalar(a64.rd, irb.CreateAddReduce((sgn) ? irb.CreateSExt(vn, wide) : irb.CreateZExt(vn, wide)));
+        break;
+    }
     case farmdec::A64_ADALP:
     case farmdec::A64_ADDLP: {
         // These instructions take _one_ source operand, extend it to double width,
