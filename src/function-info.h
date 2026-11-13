@@ -98,6 +98,8 @@ struct FunctionInfo {
     uint64_t pc_base_addr;
     llvm::Value* pc_base_value;
 
+    llvm::Value* helper_buffers[3] = {nullptr, nullptr, nullptr};
+
     std::vector<CallConvPack> call_conv_packs;
 };
 

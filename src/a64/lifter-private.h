@@ -122,6 +122,9 @@ private:
     void LiftMulAccElem(farmdec::Inst a64, llvm::Instruction::BinaryOps addsub, llvm::Value* acc, bool extend_long, bool fp = false);
     void TransformSIMDPairwise(farmdec::VectorArrangement va, farmdec::Reg rn, farmdec::Reg rm, llvm::Value** lhs, llvm::Value** rhs, bool fp = false);
 
+    llvm::Value* HelperBuffer(unsigned index);
+    void LiftHelperCall(llvm::StringRef name, farmdec::Reg rd, farmdec::VectorArrangement va, bool reads_rd, llvm::ArrayRef<llvm::Value*> sources);
+
     void StoreMulti(llvm::Value* addr, llvm::Value* v0);
     void StoreMulti(llvm::Value* addr, llvm::Value* v0, llvm::Value* v1);
     void StoreMulti(llvm::Value* addr, llvm::Value* v0, llvm::Value* v1, llvm::Value* v2);

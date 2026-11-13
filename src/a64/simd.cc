@@ -32,11 +32,15 @@
 #include <cmath>
 #include <cstdint>
 
+#include <llvm/IR/Attributes.h>
 #include <llvm/IR/Constants.h>
 #include <llvm/IR/DerivedTypes.h>
+#include <llvm/IR/Function.h>
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/Instruction.h>
+#include <llvm/IR/Module.h>
 #include <llvm/IR/Value.h>
+#include <llvm/Support/ModRef.h>
 #include <llvm/Transforms/Utils/Cloning.h>
 
 namespace rellume::aarch64 {
@@ -1330,12 +1334,112 @@ bool Lifter::LiftSIMD(farmdec::Inst a64) {
     case farmdec::A64_MINV:
         SetScalar(a64.rd, irb.CreateIntMinReduce(GetVec(a64.rn, va), sgn));
         break;
+    case farmdec::A64_PMULL: {
+        bool upper = va == farmdec::VA_16B || va == farmdec::VA_2D;
+        bool wide = va == farmdec::VA_1D || va == farmdec::VA_2D;
+        auto lhs = GetElem(a64.rn, farmdec::VA_2D, upper);
+        auto rhs = GetElem(a64.rm, farmdec::VA_2D, upper);
+        LiftHelperCall(wide ? "rellume_aarch64_pmull64" : "rellume_aarch64_pmull8", a64.rd,
+                       wide ? farmdec::VA_2D : farmdec::VA_8H, /*reads_rd=*/false, {lhs, rhs});
+        break;
+    }
+    case farmdec::A64_AESD:
+        LiftHelperCall("rellume_aarch64_aesd", a64.rd, va, /*reads_rd=*/true, {GetVec(a64.rn, va)});
+        break;
+    case farmdec::A64_AESE:
+        LiftHelperCall("rellume_aarch64_aese", a64.rd, va, /*reads_rd=*/true, {GetVec(a64.rn, va)});
+        break;
+    case farmdec::A64_AESIMC:
+        LiftHelperCall("rellume_aarch64_aesimc", a64.rd, va, /*reads_rd=*/false, {GetVec(a64.rn, va)});
+        break;
+    case farmdec::A64_AESMC:
+        LiftHelperCall("rellume_aarch64_aesmc", a64.rd, va, /*reads_rd=*/false, {GetVec(a64.rn, va)});
+        break;
+    case farmdec::A64_SHA1C:
+        LiftHelperCall("rellume_aarch64_sha1c", a64.rd, va, /*reads_rd=*/true,
+                       {GetScalar(a64.rn, farmdec::FSZ_S, /*fp=*/false), GetVec(a64.rm, va)});
+        break;
+    case farmdec::A64_SHA1M:
+        LiftHelperCall("rellume_aarch64_sha1m", a64.rd, va, /*reads_rd=*/true,
+                       {GetScalar(a64.rn, farmdec::FSZ_S, /*fp=*/false), GetVec(a64.rm, va)});
+        break;
+    case farmdec::A64_SHA1P:
+        LiftHelperCall("rellume_aarch64_sha1p", a64.rd, va, /*reads_rd=*/true,
+                       {GetScalar(a64.rn, farmdec::FSZ_S, /*fp=*/false), GetVec(a64.rm, va)});
+        break;
+    case farmdec::A64_SHA1H: {
+        auto word = GetScalar(a64.rn, farmdec::FSZ_S, /*fp=*/false);
+        auto fn = llvm::Intrinsic::getOrInsertDeclaration(GetModule(), llvm::Intrinsic::fshl, {word->getType()});
+        SetScalar(a64.rd, irb.CreateCall(fn, {word, word, getIntN(32, 30)}));
+        break;
+    }
+    case farmdec::A64_SHA1SU0:
+        LiftHelperCall("rellume_aarch64_sha1su0", a64.rd, va, /*reads_rd=*/true, {GetVec(a64.rn, va), GetVec(a64.rm, va)});
+        break;
+    case farmdec::A64_SHA1SU1:
+        LiftHelperCall("rellume_aarch64_sha1su1", a64.rd, va, /*reads_rd=*/true, {GetVec(a64.rn, va)});
+        break;
+    case farmdec::A64_SHA256H:
+        LiftHelperCall("rellume_aarch64_sha256h", a64.rd, va, /*reads_rd=*/true, {GetVec(a64.rn, va), GetVec(a64.rm, va)});
+        break;
+    case farmdec::A64_SHA256H2:
+        LiftHelperCall("rellume_aarch64_sha256h2", a64.rd, va, /*reads_rd=*/true, {GetVec(a64.rn, va), GetVec(a64.rm, va)});
+        break;
+    case farmdec::A64_SHA256SU0:
+        LiftHelperCall("rellume_aarch64_sha256su0", a64.rd, va, /*reads_rd=*/true, {GetVec(a64.rn, va)});
+        break;
+    case farmdec::A64_SHA256SU1:
+        LiftHelperCall("rellume_aarch64_sha256su1", a64.rd, va, /*reads_rd=*/true, {GetVec(a64.rn, va), GetVec(a64.rm, va)});
+        break;
     default:
     unhandled:
         return false;
     }
 
     return true;
+}
+
+llvm::Value* Lifter::HelperBuffer(unsigned index) {
+    if (!fi.helper_buffers[index]) {
+        llvm::BasicBlock& entry = fi.fn->getEntryBlock();
+        llvm::IRBuilder<> entry_irb(&entry, entry.begin());
+        auto buffer = entry_irb.CreateAlloca(llvm::ArrayType::get(entry_irb.getInt8Ty(), 16));
+        buffer->setAlignment(llvm::Align(8));
+        fi.helper_buffers[index] = buffer;
+    }
+    return fi.helper_buffers[index];
+}
+
+void Lifter::LiftHelperCall(llvm::StringRef name, farmdec::Reg rd, farmdec::VectorArrangement va, bool reads_rd, llvm::ArrayRef<llvm::Value*> sources) {
+    auto dest = HelperBuffer(0);
+    if (reads_rd) {
+        irb.CreateAlignedStore(GetVec(rd, va), dest, llvm::Align(8));
+    }
+
+    llvm::SmallVector<llvm::Type*, 3> types{irb.getPtrTy()};
+    llvm::SmallVector<llvm::Value*, 3> args{dest};
+    unsigned buffers = 1;
+    for (auto source : sources) {
+        if (source->getType()->isVectorTy()) {
+            auto buffer = HelperBuffer(buffers++);
+            irb.CreateAlignedStore(source, buffer, llvm::Align(8));
+            source = buffer;
+        }
+        types.push_back(source->getType());
+        args.push_back(source);
+    }
+
+    llvm::AttrBuilder attrs(irb.getContext());
+    attrs.addAttribute(llvm::Attribute::NoUnwind);
+    attrs.addAttribute(llvm::Attribute::WillReturn);
+    attrs.addAttribute(llvm::Attribute::NoSync);
+    attrs.addAttribute(llvm::Attribute::NoFree);
+    attrs.addMemoryAttr(llvm::MemoryEffects::argMemOnly());
+    auto callee = GetModule()->getOrInsertFunction(
+        name, llvm::FunctionType::get(irb.getVoidTy(), types, /*isVarArg=*/false),
+        llvm::AttributeList::get(irb.getContext(), llvm::AttributeList::FunctionIndex, attrs));
+    irb.CreateCall(callee, args);
+    SetVec(rd, irb.CreateAlignedLoad(TypeOf(va), dest, llvm::Align(8)));
 }
 
 llvm::Value* Lifter::GetVec(farmdec::Reg r, farmdec::VectorArrangement va, bool fp) {
