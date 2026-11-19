@@ -37,6 +37,7 @@
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/Instruction.h>
+#include <llvm/IR/Module.h>
 #include <llvm/IR/Value.h>
 #include <llvm/Transforms/Utils/Cloning.h>
 
@@ -766,13 +767,66 @@ bool Lifter::Lift(const Instr& inst) {
     case farmdec::A64_CLREX:
         irb.CreateStore(irb.getInt64(0), fi.sptr[SptrIdx::aarch64::EXCL_ADDR]);
         break;
-    case farmdec::A64_LDXP:
-        LiftLoadStore(a64, w32);
+    case farmdec::A64_LDXP: {
+        bool narrow = (fad_get_mem_extend(a64.flags) & 3) == farmdec::SZ_W;
+        bool acq = a64.ldst_order.load != farmdec::MO_NONE;
+        auto order = acq ? llvm::AtomicOrdering::Acquire : llvm::AtomicOrdering::Monotonic;
+        auto i64 = irb.getInt64Ty();
+        auto ptr = Addr(i64, a64.rn);
+        auto addr = irb.CreatePtrToInt(ptr, i64);
+        auto low = irb.CreateAlignedLoad(i64, ptr, llvm::Align(8));
+        low->setOrdering(order);
+        irb.CreateStore(low, fi.sptr[SptrIdx::aarch64::EXCL_VAL]);
+        if (narrow) {
+            irb.CreateStore(addr, fi.sptr[SptrIdx::aarch64::EXCL_ADDR]);
+            SetGp(a64.rt, /*w32=*/true, irb.CreateTrunc(low, irb.getInt32Ty()));
+            SetGp(a64.rt2, /*w32=*/true, irb.CreateTrunc(irb.CreateLShr(low, 32), irb.getInt32Ty()));
+            break;
+        }
+        auto high = irb.CreateAlignedLoad(i64, irb.CreateConstGEP1_64(i64, ptr, 1), llvm::Align(8));
+        high->setOrdering(order);
+        irb.CreateStore(high, fi.sptr[SptrIdx::aarch64::EXCL_VAL2]);
+        irb.CreateStore(irb.CreateOr(addr, irb.getInt64(1)), fi.sptr[SptrIdx::aarch64::EXCL_ADDR]);
+        SetGp(a64.rt, /*w32=*/false, low);
+        SetGp(a64.rt2, /*w32=*/false, high);
         break;
-    case farmdec::A64_STXP:
-        LiftLoadStore(a64, w32);
-        SetGp(a64.ldst_order.rs, w32, getIntN(bits, 0));
+    }
+    case farmdec::A64_STXP: {
+        bool narrow = (fad_get_mem_extend(a64.flags) & 3) == farmdec::SZ_W;
+        bool rel = a64.ldst_order.store != farmdec::MO_NONE;
+        auto i64 = irb.getInt64Ty();
+        auto ptr = Addr(i64, a64.rn);
+        auto addr = irb.CreatePtrToInt(ptr, i64);
+        auto monitor_addr = irb.CreateLoad(i64, fi.sptr[SptrIdx::aarch64::EXCL_ADDR]);
+        auto monitor_val = irb.CreateLoad(i64, fi.sptr[SptrIdx::aarch64::EXCL_VAL]);
+        llvm::Value* failed;
+        if (narrow) {
+            auto armed = irb.CreateICmpEQ(addr, monitor_addr);
+            auto value = irb.CreateOr(irb.CreateZExt(GetGp(a64.rt, /*w32=*/true), i64),
+                                      irb.CreateShl(irb.CreateZExt(GetGp(a64.rt2, /*w32=*/true), i64), 32));
+            auto desired = irb.CreateSelect(armed, value, monitor_val);
+            auto success = rel ? llvm::AtomicOrdering::Release : llvm::AtomicOrdering::Monotonic;
+            auto pair = irb.CreateAtomicCmpXchg(ptr, monitor_val, desired, llvm::MaybeAlign(8), success, llvm::AtomicOrdering::Monotonic);
+            auto stored = irb.CreateAnd(armed, irb.CreateExtractValue(pair, 1));
+            failed = irb.CreateZExt(irb.CreateNot(stored), irb.getInt32Ty());
+        } else {
+            auto armed = irb.CreateICmpEQ(irb.CreateOr(addr, irb.getInt64(1)), monitor_addr);
+            auto monitor_high = irb.CreateLoad(i64, fi.sptr[SptrIdx::aarch64::EXCL_VAL2]);
+            llvm::AttrBuilder attrs(irb.getContext());
+            attrs.addAttribute(llvm::Attribute::NoUnwind);
+            attrs.addAttribute(llvm::Attribute::WillReturn);
+            attrs.addAttribute(llvm::Attribute::NoFree);
+            auto i32 = irb.getInt32Ty();
+            auto callee = GetModule()->getOrInsertFunction(
+                "rellume_aarch64_stxp", llvm::FunctionType::get(i32, {irb.getPtrTy(), i32, i64, i64, i64, i64}, /*isVarArg=*/false),
+                llvm::AttributeList::get(irb.getContext(), llvm::AttributeList::FunctionIndex, attrs));
+            failed = irb.CreateCall(callee, {ptr, irb.CreateZExt(armed, i32), monitor_val, monitor_high,
+                                             GetGp(a64.rt, /*w32=*/false), GetGp(a64.rt2, /*w32=*/false)});
+        }
+        irb.CreateStore(irb.getInt64(0), fi.sptr[SptrIdx::aarch64::EXCL_ADDR]);
+        SetGp(a64.ldst_order.rs, /*w32=*/true, failed);
         break;
+    }
     case farmdec::A64_LDP:
     case farmdec::A64_STP:
     case farmdec::A64_LDR:

@@ -74,5 +74,6 @@
     {"name": "v31", "size": 16, "reg": ["VEC(31)", "V2I64"], "export": true},
 
     {"name": "excl_addr", "size": 8, "reg": ["INVALID", "I64"], "export": true},
-    {"name": "excl_val", "size": 8, "reg": ["INVALID", "I64"], "export": true}
+    {"name": "excl_val", "size": 8, "reg": ["INVALID", "I64"], "export": true},
+    {"name": "excl_val2", "size": 8, "reg": ["INVALID", "I64"], "export": true}
 ]
