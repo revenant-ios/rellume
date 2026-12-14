@@ -39,6 +39,7 @@
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Function.h>
 #include <llvm/IR/GlobalValue.h>
+#include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/InstIterator.h>
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/Intrinsics.h>
@@ -99,6 +100,13 @@ llvm::Function* LiftHelper::Lift() {
 
     uint64_t entry_ip = func->instrs[0].inst.start();
     func->instr_map[entry_ip].preds++;
+    std::vector<uint64_t> entry_ips = {entry_ip};
+    for (uint64_t extra : func->entries) {
+        if (extra == entry_ip)
+            continue;
+        func->instr_map[extra].preds++;
+        entry_ips.push_back(extra);
+    }
 
     using LiftFn = bool(const Instr&, FunctionInfo&, const LLConfig&, ArchBasicBlock&) noexcept;
 
@@ -137,9 +145,27 @@ llvm::Function* LiftHelper::Lift() {
     auto entry_block = std::make_unique<ArchBasicBlock>(fn, 0);
     // Initialize the sptr pointers in the function info.
     cfg->callconv.InitSptrs(entry_block.get(), fi);
-    // And initially fill register file.
-    cfg->callconv.UnpackParams(entry_block.get(), fi);
-    entry_block->BranchTo(ResolveAddr(entry_ip));
+    std::vector<std::unique_ptr<ArchBasicBlock>> extra_entries;
+    std::vector<ArchBasicBlock*> pack_entries;
+    if (entry_ips.size() == 1) {
+        // And initially fill register file.
+        cfg->callconv.UnpackParams(entry_block.get(), fi);
+        entry_block->BranchTo(ResolveAddr(entry_ip));
+        pack_entries.push_back(entry_block.get());
+    } else {
+        for (uint64_t ip : entry_ips) {
+            auto stub = std::make_unique<ArchBasicBlock>(fn, 0);
+            cfg->callconv.UnpackParams(stub.get(), fi);
+            stub->BranchTo(ResolveAddr(ip));
+            pack_entries.push_back(stub.get());
+            extra_entries.push_back(std::move(stub));
+        }
+        llvm::IRBuilder<> irb(entry_block->BeginBlock());
+        llvm::Value* pc = irb.CreateLoad(irb.getInt64Ty(), fi.sptr_raw);
+        llvm::SwitchInst* dispatch = irb.CreateSwitch(pc, extra_entries[0]->BeginBlock(), entry_ips.size() - 1);
+        for (size_t i = 1; i < entry_ips.size(); i++)
+            dispatch->addCase(irb.getInt64(entry_ips[i]), extra_entries[i]->BeginBlock());
+    }
 
     exit_block = std::make_unique<ArchBasicBlock>(fn, SIZE_MAX);
 
@@ -151,7 +177,7 @@ llvm::Function* LiftHelper::Lift() {
         if (!cfg->position_independent_code) {
             fi.pc_base_value = nullptr;
         } else {
-            RegFile* entry_rf = entry_block->GetRegFile();
+            RegFile* entry_rf = pack_entries[0]->GetRegFile();
             fi.pc_base_value = entry_rf->GetPCValue(nullptr, 0);
         }
     }
@@ -220,7 +246,7 @@ llvm::Function* LiftHelper::Lift() {
         cfg->callconv.Return(exit_block.get(), fi);
     }
 
-    cfg->callconv.OptimizePacks(fi, entry_block.get());
+    cfg->callconv.OptimizePacks(fi, pack_entries);
 
     // Walk over blocks as long as phi nodes could have been added. We stop when
     // alls phis are filled.

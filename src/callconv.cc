@@ -266,14 +266,16 @@ llvm::CallInst* CallConv::Call(llvm::Function* fn, ArchBasicBlock* bb,
     return call;
 }
 
-void CallConv::OptimizePacks(FunctionInfo& fi, ArchBasicBlock* entry) {
+void CallConv::OptimizePacks(FunctionInfo& fi, llvm::ArrayRef<ArchBasicBlock*> entries) {
     // Map of basic block to dirty register at (beginning, end) of the block.
     llvm::DenseMap<ArchBasicBlock*, std::pair<RegisterSet, RegisterSet>> bb_map;
 
     llvm::SmallPtrSet<ArchBasicBlock*, 16> queue;
     llvm::SmallVector<ArchBasicBlock*, 16> queue_vec;
-    queue.insert(entry);
-    queue_vec.push_back(entry);
+    for (ArchBasicBlock* entry : entries) {
+        queue.insert(entry);
+        queue_vec.push_back(entry);
+    }
 
     while (!queue.empty()) {
         llvm::SmallVector<ArchBasicBlock*, 16> new_queue_vec;

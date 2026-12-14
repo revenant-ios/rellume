@@ -170,6 +170,15 @@ int ll_func_decode_cfg(LLFunc* func, uintptr_t addr, RellumeMemAccessCb mem_acc,
                           mem_acc, user_arg);
 }
 
+int ll_func_decode_entry(LLFunc* func, uintptr_t addr, RellumeMemAccessCb mem_acc,
+                         void* user_arg) {
+    int result = ll_func_decode(func, addr, rellume::Function::DecodeStop::ALL,
+                                mem_acc, user_arg);
+    if (result == 0)
+        unwrap(func)->AddEntry(addr);
+    return result;
+}
+
 const struct RellumeCodeRange* ll_func_ranges(LLFunc* func) {
     return reinterpret_cast<const RellumeCodeRange*>(unwrap(func)->CodeRanges());
 }

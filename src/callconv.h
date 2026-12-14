@@ -28,6 +28,7 @@
 #include "basicblock.h"
 #include "regfile.h"
 
+#include <llvm/ADT/ArrayRef.h>
 #include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/Type.h>
@@ -75,7 +76,7 @@ public:
 
     /// Optimize a function's CallConvPacks to minimize the number of store
     /// instructions passed to the LLVM optimizer.
-    void OptimizePacks(FunctionInfo& fi, ArchBasicBlock* entry);
+    void OptimizePacks(FunctionInfo& fi, llvm::ArrayRef<ArchBasicBlock*> entries);
 
     CallConv() = default;
     constexpr CallConv(Value value) : value(value) {}

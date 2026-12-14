@@ -83,6 +83,8 @@ RELLUME_API int ll_func_decode_block(LLFunc* func, uintptr_t addr,
                                      RellumeMemAccessCb cb, void* user_arg);
 RELLUME_API int ll_func_decode_cfg(LLFunc* func, uintptr_t addr,
                                    RellumeMemAccessCb cb, void* user_arg);
+RELLUME_API int ll_func_decode_entry(LLFunc* func, uintptr_t addr,
+                                     RellumeMemAccessCb cb, void* user_arg);
 
 struct RellumeCodeRange {
     uint64_t start, end;

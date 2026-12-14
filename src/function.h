@@ -68,6 +68,13 @@ public:
         return code_ranges.data();
     }
 
+    void AddEntry(uint64_t addr) {
+        for (uint64_t entry : entries)
+            if (entry == addr)
+                return;
+        entries.push_back(addr);
+    }
+
 private:
     llvm::Module* mod;
     LLConfig* cfg;
@@ -80,6 +87,8 @@ private:
     };
 
     std::vector<DecodedInstr> instrs;
+
+    std::vector<uint64_t> entries;
 
     struct InstrMapEntry {
         unsigned preds = 0;
