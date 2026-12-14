@@ -54,6 +54,7 @@ RELLUME_API void ll_config_set_instr_impl(LLConfig*, unsigned,
                                           LLVMValueRef) RELLUME_DEPRECATED;
 RELLUME_API void ll_config_set_tail_func(LLConfig*, LLVMValueRef);
 RELLUME_API void ll_config_set_call_func(LLConfig*, LLVMValueRef);
+RELLUME_API void ll_config_set_function_start_cb(LLConfig*, bool (*cb)(uintptr_t addr, void* user_arg), void* user_arg);
 RELLUME_API void ll_config_set_syscall_impl(LLConfig*, LLVMValueRef);
 RELLUME_API void ll_config_set_cpuinfo_func(LLConfig*, LLVMValueRef);
 RELLUME_API void ll_config_set_instr_marker(LLConfig*, LLVMValueRef);

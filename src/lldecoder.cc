@@ -151,6 +151,10 @@ std::pair<InstrKind, uint64_t> classifyInstr(Arch arch, const Instr& inst) {
     }
 }
 
+bool StartsFunction(const LLConfig* cfg, uint64_t addr) {
+    return cfg->function_start && cfg->function_start(addr, cfg->function_start_arg);
+}
+
 } // end anonymous namespace
 
 int Function::Decode(uintptr_t addr, DecodeStop stop, MemReader memacc) {
@@ -194,11 +198,15 @@ int Function::Decode(uintptr_t addr, DecodeStop stop, MemReader memacc) {
             // For branches, enqueue jump target. NB: this doesn't include calls
             if (jmp_target) {
                 auto& target_entry = instr_map.try_emplace(jmp_target).first->second;
-                target_entry.preds++;
-                if (!target_entry.decoded)
-                    addr_stack.push_back(jmp_target);
-                else
-                    instrs[target_entry.instr_idx].new_block = true;
+                if (!target_entry.decoded && jmp_target != addr && StartsFunction(cfg, jmp_target)) {
+                    // A tail call, left through the exit block.
+                } else {
+                    target_entry.preds++;
+                    if (!target_entry.decoded)
+                        addr_stack.push_back(jmp_target);
+                    else
+                        instrs[target_entry.instr_idx].new_block = true;
+                }
             }
 
             if (kind == InstrKind::CALL && !cfg->call_function)
@@ -219,6 +227,8 @@ int Function::Decode(uintptr_t addr, DecodeStop stop, MemReader memacc) {
             }
 
             instr_map_entry = &instr_map.try_emplace(cur_addr).first->second;
+            if (!instr_map_entry->decoded && cur_addr != addr && StartsFunction(cfg, cur_addr))
+                break;
             instr_map_entry->preds++;
         }
 

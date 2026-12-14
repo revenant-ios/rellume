@@ -74,6 +74,12 @@ struct LLConfig {
     /// Base address value for PC-relative addressing.
     llvm::Value* pc_base_value = nullptr;
 
+    /// Tells whether an address starts another function. The decoder does not
+    /// follow a branch to it, nor fall through into it; the lifted code leaves
+    /// through the exit block with the address as the next PC.
+    bool (*function_start)(uintptr_t addr, void* user_arg) = nullptr;
+    void* function_start_arg = nullptr;
+
     /// Overridden implementations for specific instruction. The function must
     /// take a pointer to the CPU state as a single argument.
     std::unordered_map<uint32_t, llvm::Function*> instr_overrides;

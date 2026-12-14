@@ -84,6 +84,10 @@ void ll_config_set_call_func(LLConfig* cfg, LLVMValueRef value) {
     llvm::Value* uw_value = llvm::unwrap(value);
     unwrap(cfg)->call_function = llvm::cast_or_null<llvm::Function>(uw_value);
 }
+void ll_config_set_function_start_cb(LLConfig* cfg, bool (*cb)(uintptr_t, void*), void* user_arg) {
+    unwrap(cfg)->function_start = cb;
+    unwrap(cfg)->function_start_arg = user_arg;
+}
 void ll_config_set_syscall_impl(LLConfig* cfg, LLVMValueRef value) {
     unwrap(cfg)->syscall_implementation = llvm::unwrap<llvm::Function>(value);
 }
